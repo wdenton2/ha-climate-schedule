@@ -21,10 +21,10 @@ def minute(value):
 
 
 def targets(row):
-    # Preview limits only. Actual hardware limits must be checked before live use.
+    # The live adapter also checks the selected thermostat limits.
     require(row.get("mode") in MODES, "Choose Heat/Cool, Heat, or Cool.")
     require(number(row["heat"], 40, 95) and number(row["cool"], 40, 95),
-            "Choose targets between 40°F and 95°F in the simulator.")
+            "Choose targets between 40°F and 95°F.")
     if row["mode"] == "heat_cool":
         require(row["heat"] < row["cool"], "Heat must be lower than cool.")
 
@@ -100,7 +100,6 @@ def named(items, name, kind):
 
 
 def apply_window(cfg, sim, action):
-    require(cfg["on"], "Enable scheduling before applying a window.")
     floor = THERMOSTATS.get(action.get("thermostat"))
     require(floor, "Choose downstairs or upstairs.")
     preset = named(cfg["presets"], action.get("preset"), "preset")
@@ -157,9 +156,10 @@ def evaluate(config, sim):
         elif hold:
             source = "Off" if hold.get("off") else "Manual"
             row = {**hold, "mode": mode}
-        if not config["on"]:
-            source = "Paused"
-        idle = not config["on"] or (hold and hold.get("off"))
+        disabled = not config["on"] and not (hold and hold.get("applied"))
+        if disabled:
+            source = "Schedule off"
+        idle = disabled or (hold and hold.get("off"))
         values = {"heat": None, "cool": None} if idle else pair(row)
         result[floor] = dict(values, mode=mode, source=source, start=current["start"])
     return result
@@ -193,7 +193,7 @@ def update(document, action):
         apply_window(cfg, sim, action)
     elif kind == "simulate":
         people, temp, time = action["people"], action["outdoor"], action["time"]
-        require(isinstance(people, list) and len(people) == 2 and all(
+        require(isinstance(people, list) and len(people) == len(sim["people"]) and all(
             p in ("home", "not_home", "work", "unavailable", "unknown") for p in people),
             "Choose a location for each simulated person.")
         require(temp is None or number(temp, -150, 180), "Check the outdoor temperature.")
@@ -204,6 +204,9 @@ def update(document, action):
             if (occupancy_changed and not hold.get("applied")) or crossed(
                     preset[floor], sim["time"], time, hold.get("off") or hold.get("applied")):
                 del sim["holds"][floor]
+        if "show_summary" in action:
+            require(type(action["show_summary"]) is bool, "Invalid visibility setting.")
+            sim["show_summary"] = action["show_summary"]
         sim.update(people=people, outdoor=temp, time=time)
     elif kind in ("hold", "off", "resume"):
         floor = action["floor"]

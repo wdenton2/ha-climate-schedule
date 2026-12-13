@@ -1,4 +1,4 @@
-"""Home Assistant action descriptions and registration for the preview."""
+"""Home Assistant action descriptions and registration for Climate Schedule."""
 from . import DOMAIN
 from .engine import FLOORS, THERMOSTATS
 
@@ -18,7 +18,7 @@ def action_description(config):
 
     return {
         "name": "Apply window",
-        "description": "Preview one saved window on one floor until its next scheduled start, even during Away.",
+        "description": "Apply one saved window to one floor. While scheduling is off this sends a one-time command.",
         "fields": {
             "thermostat": field("Thermostat", "Only this floor changes.", [
                 {"value": key, "label": key.title()} for key in THERMOSTATS
@@ -38,7 +38,7 @@ def register(hass):
     async def handle(call):
         session = hass.data.get(DOMAIN)
         if session is None:
-            raise ServiceValidationError("Climate Schedule Preview is not loaded.")
+            raise ServiceValidationError("Climate Schedule is not loaded.")
         try:
             await session.apply_window(call.data)
         except ValueError as exc:

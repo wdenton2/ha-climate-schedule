@@ -121,3 +121,6 @@ input:disabled{opacity:.5}
 .apply-window svg{color:inherit;width:18px}
 summary{color:var(--accent);cursor:pointer;font-size:15px}
 form pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:var(--panel);padding:12px;border-radius:var(--medium);user-select:all}
+.status{margin:0 0 14px;line-height:1.45}
+:host(:not([preview])) main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.fields label{min-width:0}

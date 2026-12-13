@@ -86,13 +86,13 @@ class ClimateSchedule extends HTMLElement {
     this.subscription=connection.subscribeEvents(async()=>{
       try{
         const latest=await this.request()
-        if(this.data && latest.revision>this.data.revision){
-          // An automation changes simulation state only. Don't discard open edits
-          // or silently accept concurrent changes to the schedule.
-          if(JSON.stringify(latest.config)!==JSON.stringify(this.config)){
+        if(this.data && !this.busy && (latest.revision>this.data.revision || JSON.stringify(latest.status)!==JSON.stringify(this.data.status))){
+          // Preserve open edits and let the server reject conflicting revisions.
+          if(this.dialog.open && JSON.stringify(latest.config)!==JSON.stringify(this.config)){
             this.notice('Schedules changed. Reload before editing.')
             return
           }
+          if(JSON.stringify(latest.config)!==JSON.stringify(this.config))this.selected=latest.config.active
           this.data=latest
           this.render()
         }
@@ -143,13 +143,22 @@ class ClimateSchedule extends HTMLElement {
       else {this.render();this.notice(e.message)}
     }finally{this.busy=false}
   }
-  save(config,after){return this.commit({type:'save',config},after)}
+  save(config,after,enable_live=false){return this.commit({type:'save',config,client:2,enable_live},after)}
+  status(){
+    const status=this.data.status
+    if(!status)return ''
+    if(!status.configured)return '<p class="status">Preview only · Choose entities under Settings → Devices &amp; services → Climate Schedule → Configure.</p>'
+    const label=this.config.on?(status.away?'Live · Away':'Live · Daily schedule'):'Schedule off · Only explicit Apply window calls can change a thermostat.'
+    const errors=Object.entries(status.errors||{}).map(([f,msg])=>`<small class="error">${floors[f]} · ${esc(msg)}</small>`).join('')
+    return `<p class="status">${label}${errors}</p>`
+  }
   render(){
     this.main.innerHTML=`<header class="line spread"><h1>Climate schedule</h1>
       <button data-action="simulate">${icon('sliders')}Simulate</button></header>
+      ${this.status()}
       ${tabs('tab',{daily:'Daily',presets:'Presets',away:'Away'},this.tab)}
       ${this[this.tab]()}
-      ${this.summary()}`
+      ${this.data.sim.show_summary===false?'':this.summary()}`
     if(this.tab==='daily')this.paint(this.rows)
   }
   summary(){
@@ -160,14 +169,14 @@ class ClimateSchedule extends HTMLElement {
         const r=result[f]
         return `<div class="line"><div>${name}<small>${esc(r.source)}${r.heat===null&&r.cool===null?'':' · '+modes[r.mode]}</small></div><b>${[r.heat,r.cool].filter(t=>t!==null).map(n=>n+'°').join(' / ')}</b><button data-action="manual" data-key="${f}" aria-label="Adjust ${name}" ${this.config.on?'':'disabled'}>${icon('sliders')}</button></div>`
       }).join('')}
-      <button class="apply-window" data-action="applyWindow" ${this.config.on?'':'disabled'}>${icon('clock')} Apply window</button>
+      <button class="apply-window" data-action="applyWindow">${icon('clock')} Apply window</button>
       <small>Preview only · No thermostat commands</small></section>`
   }
   daily(){
     const p=this.preset, active=this.selected===this.config.active
     return `<div class="row schedule">
       <button class="line preset-editor" data-action="editPreset">${icon(seasons[presetMode(p)]??'leaf')}
-        <span><span class="preset-name">${esc(p.name)}</span><small>${modeLabel(p)} · ${active?(this.config.on?'Active':'Paused'):'Editing inactive preset'}</small></span>
+        <span><span class="preset-name">${esc(p.name)}</span><small>${modeLabel(p)} · ${active?(this.config.on?'Active':'Off'):'Editing inactive preset'}</small></span>
       </button>
       ${active?toggle('on','Enable schedule',this.config.on):'<button data-action="return">Exit edit</button>'}</div>
       ${tabs('floor',floors,this.floor)}
@@ -196,14 +205,14 @@ class ClimateSchedule extends HTMLElement {
       <section class="panel info"><h3>${esc(p.name)} preview</h3>
       ${Object.entries(floors).map(([f,name])=>`<div class="line spread"><span>${name}</span><span>${p[f].length} windows</span></div>`).join('')}</section>
       <div class="actions"><button class="secondary" data-action="editPreset">Edit</button><button class="secondary" data-action="copy">Duplicate</button></div>
-      ${this.selected!==c.active?`<button class="primary wide actions" style="display:block" data-action="activate">Activate ${esc(p.name)}</button><small>${esc(c.presets[c.active].name)} stays active until you switch.</small>`:''}`
+      ${this.selected!==c.active?`<button class="primary wide actions" style="display:block" data-action="activate">Activate ${esc(p.name)}</button><small>${esc(c.presets[c.active].name)} stays selected until you switch.</small>`:''}`
   }
   away(){
     const c=this.config,{sim,result}=this.data
     const index=sim.outdoor===null?null:result.band??c.ranges.filter(r=>r.start!==null&&r.start<=sim.outdoor).length
     const match=c.ranges[index]
     return `<div class="line section"><div><h2>Away settings</h2><p>Both floors · All presets</p></div>${toggle('away','Enable Away',c.away)}</div>
-      <div class="row picked">${icon('cloud')}<div>${match?`${sim.outdoor}°F outside<small>${result.band===null?'Preview':'Away active'} · ${targetText(match)}</small>`:'Station offline<small>Following daily schedules</small>'}</div></div>
+      <div class="row picked">${icon('cloud')}<div>${match?`Simulation · ${sim.outdoor}°F<small>${result.band===null?'Preview':'Away active'} · ${targetText(match)}</small>`:'Simulation · Station offline<small>Daily fallback</small>'}</div></div>
       ${head('Outside')}
       ${c.ranges.map((r,i)=>{
         const next=c.ranges[i+1]
@@ -212,7 +221,7 @@ class ClimateSchedule extends HTMLElement {
       }).join('')}
       <button class="add" data-action="range" data-key="-1">${icon('add')} Add range</button>
       <div class="info"><h3>How it works</h3><p>${icon('home')}When everyone is away, the matching range sets both floors’ mode and targets. The first arrival restores each floor’s schedule.</p>
-      <p>${icon('temp')}Switches ranges 1°F past a boundary.</p><p>${icon('clock')}Uses daily schedules if the station is offline.</p></div>`
+      <p>${icon('temp')}Switches ranges 1°F past a boundary.</p><p>${icon('clock')}Checks the station every minute and when it updates. Uses daily schedules if the station is offline.</p></div>`
   }
   clickAction(a,key){
     const c=structuredClone(this.config)
@@ -226,10 +235,14 @@ class ClimateSchedule extends HTMLElement {
     else if(a==='return') this.selected=c.active
     else if(a==='on'||a==='away'){
       c[a]=!c[a]
+      if(a==='on' && c.on && this.data.status?.configured){
+        return this.form('Turn on scheduling?',`<p>${esc(c.presets[c.active].name)} will control both thermostats immediately using the real time, people and weather station. Disable competing schedules first.</p><p>Simulated conditions never control thermostats.</p>`,
+          ()=>this.save(c,null,true),'Turn on')
+      }
       return this.save(c)
     }else if(a==='activate'){
       c.active=this.selected
-      return this.save(c,()=>{this.tab='daily';this.notice('Preset activated in preview')})
+      return this.save(c,()=>{this.tab='daily';this.notice(c.on?'Preset activated':'Preset selected · Schedule off')})
     }else if(a==='window') return this.editWindow(i,c)
     else if(a==='range') return this.editRange(i,c)
     else if(a==='simulate') return this.simulate()
@@ -319,17 +332,19 @@ class ClimateSchedule extends HTMLElement {
   simulate(){
     const s=this.data.sim
     const places={home:'Home',work:'Work',not_home:'Away',unknown:'Unknown',unavailable:'Unavailable'}
-    const f=this.form('Simulate conditions',`<p>Only the preview changes. Set an earlier time to advance through midnight.</p>
+    const f=this.form('Simulate conditions',`<p>Simulation only. Set an earlier time to advance through midnight.</p>
+      <label class="check"><input type="checkbox" name="show_summary" ${s.show_summary===false?'':'checked'}>Show simulation panel</label>
       <label>Time of day<input required type="time" name="time" value="${time(s.time)}"></label>
       <div class="fields">${s.people.map((p,i)=>`<label>Person ${i+1}<select name="p${i}">${options(places,p)}</select></label>`).join('')}</div>
       <label>Outdoor temperature (°F)<input type="number" name="outdoor" required step="any" min="-150" max="180" value="${s.outdoor??52}" ${s.outdoor===null?'disabled':''}></label>
       <label class="check"><input type="checkbox" name="offline" ${s.outdoor===null?'checked':''}>Weather station offline</label>`,
-      v=>this.commit({type:'simulate',time:minutes(v.time),people:[v.p0,v.p1],outdoor:v.offline?null:v.outdoor}),'Apply')
+      v=>this.commit({type:'simulate',time:minutes(v.time),show_summary:!!v.show_summary,people:s.people.map((_,i)=>v['p'+i]),outdoor:v.offline?null:v.outdoor}),'Apply')
     f.elements.offline.onchange=()=>{f.elements.outdoor.disabled=f.elements.offline.checked}
   }
   applyWindow(){
     const c=this.config
     const f=this.form('Apply window',`
+      <p>Simulation only. The automation YAML below controls a real thermostat after setup.</p>
       <label>Thermostat<select name="thermostat">${options({downstairs:'Downstairs',upstairs:'Upstairs'},floors[this.floor].toLowerCase())}</select></label>
       <label>Preset<select name="preset"></select></label>
       <label>Window<select name="window"></select></label>
@@ -345,7 +360,7 @@ class ClimateSchedule extends HTMLElement {
       const active=c.presets[c.active][floor()]
       const next=active.find(r=>r.start>this.data.sim.time)??active[0]
       f.querySelector('[data-target]').textContent=targetText(row)
-      f.querySelector('[data-end]').textContent=`Until ${display(next.start)} · ${floors[floor()]} only, even during Away`
+      f.querySelector('[data-end]').textContent=!c.on?'One-time command · Schedule stays off':`Until ${display(next.start)} · ${floors[floor()]} only, even during Away`
       f.querySelector('pre').textContent=`action: climate_schedule.apply_window\ndata:\n  thermostat: ${thermostat.value}\n  preset: ${JSON.stringify(preset.value)}\n  window: ${JSON.stringify(choice.value)}`
     }
     const refresh=()=>{
@@ -415,4 +430,4 @@ class ClimateSchedule extends HTMLElement {
 }
 customElements.define('climate-schedule-card',ClimateSchedule)
 window.customCards=window.customCards||[]
-window.customCards.push({type:'climate-schedule-card',name:'Climate schedule',description:'Two-floor schedule preview'})
+window.customCards.push({type:'climate-schedule-card',name:'Climate schedule',description:'Independent schedules for two thermostats'})

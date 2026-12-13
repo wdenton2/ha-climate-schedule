@@ -1,18 +1,19 @@
 {
   "domain": "climate_schedule",
-  "name": "Climate Schedule Preview",
+  "name": "Climate Schedule",
   "codeowners": [
     "@wdenton2"
   ],
   "config_flow": true,
   "dependencies": [
     "http",
-    "websocket_api"
+    "websocket_api",
+    "climate"
   ],
   "documentation": "https://github.com/wdenton2/ha-climate-schedule#readme",
   "integration_type": "service",
-  "iot_class": "calculated",
+  "iot_class": "local_push",
   "issue_tracker": "https://github.com/wdenton2/ha-climate-schedule/issues",
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

@@ -1,4 +1,4 @@
-"""Optional Home Assistant host for the simulator. No device I/O."""
+"""Home Assistant host for Climate Schedule."""
 from pathlib import Path
 
 DOMAIN = "climate_schedule"
@@ -25,10 +25,22 @@ async def async_setup_entry(hass, entry):
 
     session = Simulation(hass)
     await session.load()
+    if entry.options:
+        from .live import Scheduler
+
+        session.scheduler = Scheduler(session, entry)
+        await session.scheduler.start()
+    if entry.title == "Climate Schedule Preview":
+        hass.config_entries.async_update_entry(entry, title="Climate Schedule")
     hass.data[DOMAIN] = session
     return True
 
 
 async def async_unload_entry(hass, entry):
-    hass.data.pop(DOMAIN, None)
+    session = hass.data.pop(DOMAIN, None)
+    if session:
+        async with session.lock:
+            session.closed = True
+            if session.scheduler:
+                session.scheduler.closed = True
     return True

@@ -117,6 +117,7 @@ class RegistrationTest(unittest.IsolatedAsyncioTestCase):
         }
         hass=SimpleNamespace(data={},bus=Mock())
         with patch.dict(sys.modules,modules):
+            sys.modules.pop("custom_components.climate_schedule.websocket", None)
             from custom_components.climate_schedule.websocket import Simulation
             actions.register(hass)
             _,domain,service,handle=registry.async_register_admin_service.call_args.args
@@ -125,6 +126,11 @@ class RegistrationTest(unittest.IsolatedAsyncioTestCase):
             await session.load()
             def call(floor):
                 return SimpleNamespace(data=dict(thermostat=floor,preset="Summer",window="Morning"))
+            with self.assertRaises(Invalid):
+                await handle(call("downstairs"))
+            async def simulate(fields):
+                await session._commit({**fields, "type": "apply_window", "revision": session.document["revision"]})
+            session.scheduler=SimpleNamespace(apply=simulate, status=lambda: {"configured":True})
             await asyncio.gather(handle(call("downstairs")),handle(call("upstairs")))
             result=await session.request(None)
             self.assertEqual(result["revision"],2)

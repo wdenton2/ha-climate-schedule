@@ -1,4 +1,4 @@
-"""Private, admin-only preview store for the custom card."""
+"""Serialize UI edits, automatic decisions and one-shot actions."""
 import asyncio
 
 import voluptuous as vol
@@ -14,6 +14,8 @@ from .engine import example, load_document, snapshot, update
 class Simulation:
     def __init__(self, hass):
         self.hass = hass
+        self.scheduler = None
+        self.closed = False
         self.lock = asyncio.Lock()
         self.store = Store(hass, 1, f"{DOMAIN}.preview")
 
@@ -27,21 +29,45 @@ class Simulation:
     async def apply_window(self, fields):
         """Resolve names and get the current revision under the same lock as edits."""
         async with self.lock:
-            await self._commit({**fields, "type": APPLY, "revision": self.document["revision"]})
+            if self.closed or not self.scheduler:
+                raise ValueError("Configure thermostat entities before calling Apply window.")
+            await self.scheduler.apply(fields)
             self.hass.bus.async_fire("climate_schedule_window_applied")
 
     async def _commit(self, action):
+        previous = self.document["config"]
         changed = update(self.document, action)
+        saving = action["type"] == "save"
+        if saving and self.scheduler:
+            if action.get("client") != 2:
+                raise ValueError("Refresh the Climate Schedule card before saving.")
+            cfg = changed["config"]
+            if cfg["on"] and not previous["on"] and action.get("enable_live") is not True:
+                raise ValueError("Confirm live scheduling before enabling.")
+            reset = cfg["active"] != previous["active"] or cfg["on"] != previous["on"]
+            if reset or not cfg["on"]:
+                changed["live"] = dict(self.scheduler.identity)
+            elif [r["start"] for r in cfg["ranges"]] != [r["start"] for r in previous["ranges"]]:
+                changed["live"].pop("band", None)
         await self.store.async_save(changed)
         self.document = changed
-        if action["type"] == "save":
+        if saving:
             self.refresh_choices()
+            if self.scheduler:
+                await self.scheduler.reconcile(reset)
+            self.hass.bus.async_fire("climate_schedule_window_applied")
 
     async def request(self, action):
         async with self.lock:
+            if self.closed:
+                raise ValueError("Reload Climate Schedule.")
             if action is not None:
                 await self._commit(action)
-            return snapshot(self.document)
+            response = snapshot(self.document)
+            response.pop("live", None)
+            response["status"] = self.scheduler.status() if self.scheduler else {"configured": False}
+            response["version"] = "0.2.0"
+            return response
 
 
 @websocket_api.websocket_command({
@@ -51,11 +77,11 @@ class Simulation:
 @websocket_api.async_response
 async def preview(hass, connection, msg):
     if not connection.user.is_admin:
-        connection.send_error(msg["id"], "unauthorized", "Preview is limited to administrators.")
+        connection.send_error(msg["id"], "unauthorized", "Climate Schedule is limited to administrators.")
         return
     session = hass.data.get(DOMAIN)
     if session is None:
-        connection.send_error(msg["id"], "not_loaded", "Climate Schedule Preview is not loaded.")
+        connection.send_error(msg["id"], "not_loaded", "Climate Schedule is not loaded.")
         return
     try:
         result = await session.request(msg.get("action"))

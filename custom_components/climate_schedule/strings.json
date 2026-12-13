@@ -2,18 +2,28 @@
   "config": {
     "step": {
       "user": {
-        "title": "Create a schedule preview",
-        "description": "Explore schedules with simulated temperatures and occupancy. This preview cannot control thermostats."
+        "title": "Choose thermostats and Away inputs",
+        "description": "Choose a different thermostat for each floor. Away starts when everyone selected is confirmed away. Changing these selections switches the schedule off. Explicit Apply window actions can control a selected thermostat even while scheduling is off.",
+        "data": {
+          "down": "Downstairs thermostat",
+          "up": "Upstairs thermostat",
+          "station": "Outdoor temperature sensor",
+          "people": "People to include in Away"
+        }
       }
     },
+    "error": {
+      "duplicate": "Choose two different thermostats.",
+      "empty": "Select at least one person."
+    },
     "abort": {
-      "single_instance_allowed": "A preview already exists."
+      "single_instance_allowed": "Climate Schedule is already set up. Choose Configure to change entities."
     }
   },
   "services": {
     "apply_window": {
       "name": "Apply window",
-      "description": "Preview one saved window on one floor until its next scheduled start, even during Away.",
+      "description": "Apply a saved window to one thermostat until its next start, even during Away. While scheduling is off this is a one-time command.",
       "fields": {
         "thermostat": {
           "name": "Thermostat",
@@ -28,6 +38,24 @@
           "description": "Choose a name saved for this floor in that preset."
         }
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Choose thermostats and Away inputs",
+        "description": "Choose a different thermostat for each floor. Away starts when everyone selected is confirmed away. Changing these selections switches the schedule off. Explicit Apply window actions can control a selected thermostat even while scheduling is off.",
+        "data": {
+          "down": "Downstairs thermostat",
+          "up": "Upstairs thermostat",
+          "station": "Outdoor temperature sensor",
+          "people": "People to include in Away"
+        }
+      }
+    },
+    "error": {
+      "duplicate": "Choose two different thermostats.",
+      "empty": "Select at least one person."
     }
   }
 }

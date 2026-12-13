@@ -173,11 +173,11 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.step(outdoor=41)["up"]["source"],"Away")
         self.assertEqual(self.step(outdoor=71)["up"]["cool"],82)
 
-    def test_pause(self):
+    def test_schedule_off(self):
         c=deepcopy(self.doc["config"])
         c["on"]=False
         self.act("save",config=c)
-        self.assertEqual(self.leave()["up"]["source"],"Paused")
+        self.assertEqual(self.leave()["up"]["source"],"Schedule off")
         c["on"]=True
         self.assertEqual(self.act("save",config=c)["band"],1)
 
