@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Create a schedule preview",
+        "description": "Explore schedules with simulated temperatures and occupancy. This preview cannot control thermostats."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "A preview already exists."
+    }
+  },
+  "services": {
+    "apply_window": {
+      "name": "Apply window",
+      "description": "Preview one saved window on one floor until its next scheduled start, even during Away.",
+      "fields": {
+        "thermostat": {
+          "name": "Thermostat",
+          "description": "Only this floor changes."
+        },
+        "preset": {
+          "name": "Preset",
+          "description": "Use settings without activating this preset."
+        },
+        "window": {
+          "name": "Window",
+          "description": "Choose a name saved for this floor in that preset."
+        }
+      }
+    }
+  }
+}

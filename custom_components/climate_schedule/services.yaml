@@ -1,0 +1,21 @@
+apply_window:
+  fields:
+    thermostat:
+      required: true
+      selector:
+        select:
+          options:
+            - label: Downstairs
+              value: downstairs
+            - label: Upstairs
+              value: upstairs
+    preset:
+      required: true
+      example: Summer
+      selector:
+        text:
+    window:
+      required: true
+      example: Morning
+      selector:
+        text:
